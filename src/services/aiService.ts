@@ -117,9 +117,13 @@ export class AIWorkspaceService {
   }
 }
 
-const aiService = new AIWorkspaceService();
+// We instantiate the service lazily to avoid module-level execution / side-effects during build-time checks
+let aiServiceInstance: AIWorkspaceService | null = null;
 
 export async function processChat(projectId: string, productInstanceId: string, messages: any[]) {
-  return aiService.streamChat(projectId, productInstanceId, messages);
+  if (!aiServiceInstance) {
+    aiServiceInstance = new AIWorkspaceService();
+  }
+  return aiServiceInstance.streamChat(projectId, productInstanceId, messages);
 }
 
