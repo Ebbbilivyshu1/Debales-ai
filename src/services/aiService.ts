@@ -4,18 +4,26 @@ import Integration from '../models/Integration';
 class RateLimiter {
   private counter: number;
   private readonly maxLimit: number;
+  private lastReset: number;
+  private readonly windowMs: number;
 
   constructor(maxLimit: number = 50, windowMs: number = 60000) {
     this.counter = 0;
     this.maxLimit = maxLimit;
-    setInterval(() => this.reset(), windowMs);
+    this.lastReset = Date.now();
+    this.windowMs = windowMs;
   }
 
-  reset() {
-    this.counter = 0;
+  private checkAndReset() {
+    const now = Date.now();
+    if (now - this.lastReset > this.windowMs) {
+      this.counter = 0;
+      this.lastReset = now;
+    }
   }
 
   checkAndIncrement() {
+    this.checkAndReset();
     if (this.counter >= this.maxLimit) {
       throw new Error('Rate limit exceeded. Please try again later.');
     }
@@ -24,12 +32,22 @@ class RateLimiter {
 }
 
 export class AIWorkspaceService {
-  private groq: Groq;
+  private groq: Groq | null = null;
   private rateLimiter: RateLimiter;
 
   constructor() {
-    this.groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
     this.rateLimiter = new RateLimiter();
+  }
+
+  private getGroq(): Groq {
+    if (!this.groq) {
+      const apiKey = process.env.GROQ_API_KEY;
+      if (!apiKey) {
+        throw new Error('GROQ_API_KEY is not defined in environment variables');
+      }
+      this.groq = new Groq({ apiKey });
+    }
+    return this.groq;
   }
 
   private async buildSystemContext(projectId: string, productInstanceId: string): Promise<string> {
@@ -68,7 +86,7 @@ export class AIWorkspaceService {
       const systemPromptContext = await this.buildSystemContext(projectId, productInstanceId);
       const apiMessages = this.formatMessages(systemPromptContext, messages);
 
-      const response = await this.groq.chat.completions.create({
+      const response = await this.getGroq().chat.completions.create({
         model: 'llama-3.3-70b-versatile',
         messages: apiMessages,
         stream: true,
